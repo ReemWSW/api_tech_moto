@@ -132,6 +132,13 @@ class BluetoothController extends GetxController {
         if (state == BluetoothConnectionState.connected) {
           connectionStatus.value = BluetoothConnectionStatus.connected;
           logger.i('Bluetooth Connected: ${device.platformName} (${device.remoteId})');
+          // ขอ connection priority สูงเพื่อลด BLE interval (7.5-15ms แทน 30-100ms default)
+          // ช่วยให้รับข้อมูล ECU ได้เร็วขึ้น ลดการหน่วงเวลาของค่า RPM
+          device.requestConnectionPriority(
+            connectionPriorityRequest: ConnectionPriority.high,
+          ).catchError((e) {
+            logger.w('Could not set high connection priority: $e');
+          });
           _discoverServices();
 
           // กลับไปหน้า Dashboard ที่เปิดอยู่ก่อนหน้า
@@ -179,7 +186,10 @@ class BluetoothController extends GetxController {
 
             // เปิดการแจ้งเตือนเมื่อมีข้อมูลเข้ามา
             await characteristic.setNotifyValue(true);
-            dataSubscription = characteristic.lastValueStream.listen(
+            // ใช้ onValueReceived แทน lastValueStream เพื่อรับข้อมูลแบบ real-time
+            // lastValueStream จะ cache ค่าล่าสุดและอาจ batch/delay notifications
+            // ทำให้เกิดการหน่วงเวลา 5-7 วินาที
+            dataSubscription = characteristic.onValueReceived.listen(
               (value) {
                 _handleReceivedData(value);
               },
